@@ -1,0 +1,6 @@
+# Bind target PCIe devices (e.g. Blackwell GPUs or SR-IOV NICs) to vfio-pci early at boot.
+options vfio-pci ids={{ chaos_vfio_pci_ids }}
+{% for drv in chaos_vfio_blacklist_drivers %}
+softdep {{ drv }} pre: vfio-pci
+blacklist {{ drv }}
+{% endfor %}

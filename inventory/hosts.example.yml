@@ -1,0 +1,13 @@
+---
+all:
+  children:
+    uefi_boot_servers:
+      hosts:
+        boot01.example.invalid:
+          ansible_host: "2001:db8:100::10"
+          ansible_user: root
+    proxmox_chaos_hosts:
+      hosts:
+        pve01.example.invalid:
+          ansible_host: "2001:db8:100::20"
+          ansible_user: root

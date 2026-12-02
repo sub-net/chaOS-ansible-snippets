@@ -1,0 +1,81 @@
+---
+# Prepare a Proxmox VE host for direct VFIO PCIe passthrough to a chaOS unikernel.
+# Handles IOMMU kernel cmdline (systemd-boot and GRUB), early vfio-pci binding, and initramfs.
+- name: Configure Proxmox VE host for chaOS VFIO PCIe passthrough
+  hosts: proxmox_chaos_hosts
+  become: true
+  vars_files:
+    - ../inventory/group_vars/all.example.yml
+
+  vars:
+    chaos_iommu_param: "{{ 'amd_iommu=on iommu=pt' if chaos_iommu_vendor == 'amd' else 'intel_iommu=on iommu=pt' }}"
+
+  tasks:
+    - name: Check whether Proxmox host boots via systemd-boot (/etc/kernel/cmdline)
+      ansible.builtin.stat:
+        path: /etc/kernel/cmdline
+      register: chaos_cmdline_stat
+
+    - name: Ensure IOMMU flags are present in /etc/kernel/cmdline (systemd-boot)
+      ansible.builtin.lineinfile:
+        path: /etc/kernel/cmdline
+        backrefs: true
+        regexp: "^((?!.*{{ chaos_iommu_param }}).*)$"
+        line: "\\1 {{ chaos_iommu_param }}"
+      when: chaos_cmdline_stat.stat.exists
+      notify: Refresh proxmox-boot-tool
+
+    - name: Check whether GRUB configuration is present
+      ansible.builtin.stat:
+        path: /etc/default/grub
+      register: chaos_grub_stat
+
+    - name: Ensure IOMMU flags are present in /etc/default/grub (GRUB)
+      ansible.builtin.lineinfile:
+        path: /etc/default/grub
+        backrefs: true
+        regexp: '^GRUB_CMDLINE_LINUX_DEFAULT="((?!.*{{ chaos_iommu_param }})[^"]*)"$'
+        line: 'GRUB_CMDLINE_LINUX_DEFAULT="\1 {{ chaos_iommu_param }}"'
+      when:
+        - not chaos_cmdline_stat.stat.exists
+        - chaos_grub_stat.stat.exists
+      notify: Update grub
+
+    - name: Ensure VFIO kernel modules load in initramfs
+      ansible.builtin.lineinfile:
+        path: /etc/initramfs-tools/modules
+        line: "{{ item }}"
+        create: true
+        owner: root
+        group: root
+        mode: "0644"
+      loop:
+        - vfio
+        - vfio_iommu_type1
+        - vfio_pci
+      notify: Update initramfs
+
+    - name: Bind target PCIe IDs to vfio-pci early at boot
+      ansible.builtin.template:
+        src: modprobe-chaos-vfio.conf.j2
+        dest: /etc/modprobe.d/chaos-vfio.conf
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Update initramfs
+
+  handlers:
+    - name: Refresh proxmox-boot-tool
+      ansible.builtin.command:
+        cmd: proxmox-boot-tool refresh
+      changed_when: true
+
+    - name: Update grub
+      ansible.builtin.command:
+        cmd: update-grub
+      changed_when: true
+
+    - name: Update initramfs
+      ansible.builtin.command:
+        cmd: update-initramfs -u -k all
+      changed_when: true

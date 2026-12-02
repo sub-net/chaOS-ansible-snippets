@@ -1,0 +1,17 @@
+interface {{ chaos_boot_interface }} {
+    AdvSendAdvert on;
+    # Direct UEFI HTTP/PXE firmware to query DHCPv6 for IA_NA + Option 59 bootfile-url.
+    AdvManagedFlag on;
+    AdvOtherConfigFlag on;
+    MinRtrAdvInterval 10;
+    MaxRtrAdvInterval 30;
+
+    prefix {{ chaos_boot_ipv6_prefix }} {
+        AdvOnLink on;
+        AdvAutonomous off;
+    };
+
+    RDNSS {{ chaos_boot_dns_ipv6 }} {
+        AdvRDNSSLifetime 600;
+    };
+};

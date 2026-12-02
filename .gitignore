@@ -1,0 +1,5 @@
+*.retry
+inventory/hosts.yml
+inventory/group_vars/all.yml
+.ansible/
+__pycache__/

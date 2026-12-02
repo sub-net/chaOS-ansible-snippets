@@ -1,0 +1,4 @@
+# Managed by Ansible (chaOS-ansible-snippets).
+# Ensure shared-memory ivshmem-plain and file-backed NVDIMM paths persist across reboots.
+f {{ chaos_ivshmem_path }} 0660 root kvm -
+d {{ chaos_nvdimm_dir }} 0750 root kvm -

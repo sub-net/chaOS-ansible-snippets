@@ -1,0 +1,101 @@
+---
+# Compose a single Proxmox VE VM combining OVMF UEFI, SMP, COM1 serial,
+# optional VFIO PCIe passthrough, ACPI NFIT NVDIMM, and ivshmem-plain IPC.
+- name: Create or update a combined chaOS unikernel VM on Proxmox VE
+  hosts: proxmox_chaos_hosts
+  become: true
+  vars_files:
+    - ../inventory/group_vars/all.example.yml
+
+  vars:
+    chaos_vm_attach_vfio: true
+    chaos_vm_attach_net: false
+    chaos_nvdimm_ro_flag: "{{ ',readonly=on' if chaos_nvdimm_readonly | bool else '' }}"
+    chaos_combined_qm_args: >-
+      -machine q35,nvdimm=on
+      -cpu host,host-phys-bits=true
+      -m {{ chaos_vm_memory_mib }}M,slots={{ chaos_nvdimm_slots }},maxmem={{ chaos_nvdimm_maxmem_mib }}M
+      -object memory-backend-file,id=nvdimm0,share=on{{ chaos_nvdimm_ro_flag }},mem-path={{ chaos_nvdimm_path }},size={{ chaos_nvdimm_size_mib }}M
+      -device nvdimm,id=nv0,memdev=nvdimm0
+      -object memory-backend-file,id=ivshm0,share=on,mem-path={{ chaos_ivshmem_path }},size={{ chaos_ivshmem_size_mib }}M
+      -device ivshmem-plain,memdev=ivshm0
+
+  tasks:
+    - name: Check whether target Proxmox VM already exists
+      ansible.builtin.command:
+        argv:
+          - qm
+          - status
+          - "{{ chaos_vm_id | string }}"
+      register: chaos_vm_status
+      failed_when: false
+      changed_when: false
+
+    - name: Create base OVMF q35 VM for chaOS
+      ansible.builtin.command:
+        argv:
+          - qm
+          - create
+          - "{{ chaos_vm_id | string }}"
+          - --name
+          - "{{ chaos_vm_name }}"
+          - --machine
+          - q35
+          - --bios
+          - ovmf
+          - --ostype
+          - other
+          - --cpu
+          - host
+          - --cores
+          - "{{ chaos_vm_cores | string }}"
+          - --numa
+          - "1"
+          - --memory
+          - "{{ chaos_vm_memory_mib | string }}"
+          - --balloon
+          - "0"
+          - --serial0
+          - socket
+          - --vga
+          - serial0
+          - --efidisk0
+          - "{{ chaos_vm_storage }}:1,efitype=4m,pre-enrolled-keys=0"
+          - --onboot
+          - "0"
+      when: chaos_vm_status.rc != 0
+      changed_when: true
+
+    - name: Optionally attach virtio-net NIC for IPv6 UEFI HTTP/PXE boot
+      ansible.builtin.command:
+        argv:
+          - qm
+          - set
+          - "{{ chaos_vm_id | string }}"
+          - --net0
+          - "virtio,bridge={{ chaos_vm_bridge }}"
+          - --boot
+          - "order=net0"
+      when: chaos_vm_attach_net | bool
+      changed_when: true
+
+    - name: Optionally attach VFIO PCIe GPU or accelerator
+      ansible.builtin.command:
+        argv:
+          - qm
+          - set
+          - "{{ chaos_vm_id | string }}"
+          - --hostpci0
+          - "{{ chaos_vm_gpu_pci_slot }},pcie=1,rombar=1,x-vga=0"
+      when: chaos_vm_attach_vfio | bool
+      changed_when: true
+
+    - name: Apply combined QEMU args (host-phys-bits, ACPI NFIT NVDIMM, ivshmem-plain)
+      ansible.builtin.command:
+        argv:
+          - qm
+          - set
+          - "{{ chaos_vm_id | string }}"
+          - --args
+          - "{{ chaos_combined_qm_args }}"
+      changed_when: true

@@ -1,0 +1,135 @@
+---
+# IPv6-first UEFI HTTP Boot (RFC 5970) and TFTP6 PXE fallback server for chaOS BOOTX64.EFI.
+# Zero IPv4 listeners: radvd + Kea DHCPv6 + nginx ([::]:80) + tftpd-hpa ([::]:69).
+- name: Configure IPv6-first UEFI HTTP and PXE boot server for chaOS
+  hosts: uefi_boot_servers
+  become: true
+  vars_files:
+    - ../inventory/group_vars/all.example.yml
+
+  tasks:
+    - name: Install Kea DHCPv6, radvd, nginx, and tftpd-hpa
+      ansible.builtin.apt:
+        name:
+          - kea-dhcp6-server
+          - radvd
+          - nginx
+          - tftpd-hpa
+        state: present
+        update_cache: true
+
+    - name: Create HTTP and TFTP6 boot directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      loop:
+        - "{{ chaos_boot_http_root }}/chaos"
+        - "{{ chaos_boot_tftp_root }}/chaos"
+
+    - name: Stage BOOTX64.EFI to HTTP and TFTP6 roots when chaos_local_efi_src is set
+      ansible.builtin.copy:
+        src: "{{ chaos_local_efi_src }}"
+        dest: "{{ item }}/chaos/{{ chaos_boot_efi_filename }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop:
+        - "{{ chaos_boot_http_root }}"
+        - "{{ chaos_boot_tftp_root }}"
+      when: chaos_local_efi_src is defined and chaos_local_efi_src | length > 0
+
+    - name: Deploy Kea DHCPv6 configuration for UEFI HTTP Boot and PXE6 fallback
+      ansible.builtin.template:
+        src: kea-dhcp6.conf.j2
+        dest: /etc/kea/kea-dhcp6.conf
+        owner: root
+        group: _kea
+        mode: "0640"
+        validate: "kea-dhcp6 -t %s"
+      notify: Restart kea-dhcp6-server
+
+    - name: Deploy radvd Router Advertisement configuration
+      ansible.builtin.template:
+        src: radvd.conf.j2
+        dest: /etc/radvd.conf
+        owner: root
+        group: root
+        mode: "0644"
+        validate: "radvd -c -C %s"
+      notify: Restart radvd
+
+    - name: Configure IPv6-only nginx virtual host for UEFI HTTP Boot
+      ansible.builtin.template:
+        src: nginx-chaos-httpboot.conf.j2
+        dest: /etc/nginx/sites-available/chaos-httpboot
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Reload nginx
+
+    - name: Disable default nginx site
+      ansible.builtin.file:
+        path: /etc/nginx/sites-enabled/default
+        state: absent
+      notify: Reload nginx
+
+    - name: Enable chaOS IPv6 HTTP Boot nginx site
+      ansible.builtin.file:
+        src: /etc/nginx/sites-available/chaos-httpboot
+        dest: /etc/nginx/sites-enabled/chaos-httpboot
+        state: link
+      notify: Reload nginx
+
+    - name: Validate nginx configuration
+      ansible.builtin.command:
+        cmd: nginx -t
+      changed_when: false
+
+    - name: Configure tftpd-hpa for IPv6-only UEFI PXE fallback
+      ansible.builtin.copy:
+        dest: /etc/default/tftpd-hpa
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          # Managed by Ansible (chaOS-ansible-snippets)
+          TFTP_USERNAME="tftp"
+          TFTP_DIRECTORY="{{ chaos_boot_tftp_root }}"
+          TFTP_ADDRESS="[::]:69"
+          TFTP_OPTIONS="--secure -6"
+      notify: Restart tftpd-hpa
+
+    - name: Ensure IPv6 boot services are enabled and started
+      ansible.builtin.service:
+        name: "{{ item }}"
+        enabled: true
+        state: started
+      loop:
+        - kea-dhcp6-server
+        - radvd
+        - nginx
+        - tftpd-hpa
+
+  handlers:
+    - name: Restart kea-dhcp6-server
+      ansible.builtin.service:
+        name: kea-dhcp6-server
+        state: restarted
+
+    - name: Restart radvd
+      ansible.builtin.service:
+        name: radvd
+        state: restarted
+
+    - name: Reload nginx
+      ansible.builtin.service:
+        name: nginx
+        state: reloaded
+
+    - name: Restart tftpd-hpa
+      ansible.builtin.service:
+        name: tftpd-hpa
+        state: restarted

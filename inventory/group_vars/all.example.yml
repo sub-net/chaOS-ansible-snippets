@@ -1,0 +1,46 @@
+---
+# Sanitized example variables for chaOS host and boot infrastructure.
+# Replace RFC 3849 IPv6 prefixes (2001:db8::/32) and PCI IDs in your private inventory.
+
+# --- IPv6-first UEFI HTTP & PXE Boot ---
+chaos_boot_interface: "eth0"
+chaos_boot_ipv6_prefix: "2001:db8:100::/64"
+chaos_boot_server_ipv6: "2001:db8:100::10"
+chaos_boot_dhcp6_pool: "2001:db8:100::1000 - 2001:db8:100::1fff"
+chaos_boot_dns_ipv6: "2001:db8:100::53"
+chaos_boot_http_root: "/srv/chaos-boot/http"
+chaos_boot_tftp_root: "/srv/chaos-boot/tftp"
+chaos_boot_efi_filename: "BOOTX64.EFI"
+chaos_boot_efi_http_url: "http://[{{ chaos_boot_server_ipv6 }}]/chaos/{{ chaos_boot_efi_filename }}"
+chaos_boot_efi_tftp_url: "tftp://[{{ chaos_boot_server_ipv6 }}]/chaos/{{ chaos_boot_efi_filename }}"
+
+# --- Proxmox VE VFIO Passthrough ---
+# Example: NVIDIA RTX 5090 (10de:2b85) + HDA audio function (10de:22e8).
+# RTX PRO 6000 Workstation = 10de:2bb1, Server = 10de:2bb5.
+chaos_iommu_vendor: "amd" # "amd" or "intel"
+chaos_vfio_pci_ids: "10de:2b85,10de:22e8"
+chaos_vfio_blacklist_drivers:
+  - nouveau
+  - nvidia
+  - nvidiafb
+
+# --- Proxmox / QEMU ACPI NFIT NVDIMM Aperture ---
+chaos_nvdimm_dir: "/var/lib/chaos/nvdimm"
+chaos_nvdimm_path: "/var/lib/chaos/nvdimm/chaos-weights.img"
+chaos_nvdimm_size_mib: 64
+chaos_nvdimm_readonly: false
+chaos_nvdimm_maxmem_mib: 2048
+chaos_nvdimm_slots: 2
+
+# --- Proxmox / QEMU ivshmem-plain Shared Memory IPC ---
+chaos_ivshmem_path: "/dev/shm/chaos-ipc"
+chaos_ivshmem_size_mib: 16
+
+# --- Example Proxmox VM Target (for qm snippets) ---
+chaos_vm_id: 9001
+chaos_vm_name: "chaos-appliance"
+chaos_vm_cores: 4
+chaos_vm_memory_mib: 512
+chaos_vm_storage: "local-lvm"
+chaos_vm_gpu_pci_slot: "0000:01:00"
+chaos_vm_bridge: "vmbr0"

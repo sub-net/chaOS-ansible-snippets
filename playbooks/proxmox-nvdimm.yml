@@ -1,0 +1,59 @@
+---
+# Prepare a host-backed ACPI NFIT NVDIMM aperture for chaOS (`--features nvdimm`).
+# Set `-e chaos_apply_qm=true` to also attach the NVDIMM args to an existing Proxmox VM.
+- name: Configure host NVDIMM backing file and optional Proxmox VM NFIT attachment
+  hosts: proxmox_chaos_hosts
+  become: true
+  vars_files:
+    - ../inventory/group_vars/all.example.yml
+
+  vars:
+    chaos_apply_qm: false
+    chaos_nvdimm_ro_flag: "{{ ',readonly=on' if chaos_nvdimm_readonly | bool else '' }}"
+    chaos_nvdimm_qm_args: >-
+      -machine q35,nvdimm=on
+      -m {{ chaos_vm_memory_mib }}M,slots={{ chaos_nvdimm_slots }},maxmem={{ chaos_nvdimm_maxmem_mib }}M
+      -object memory-backend-file,id=nvdimm0,share=on{{ chaos_nvdimm_ro_flag }},mem-path={{ chaos_nvdimm_path }},size={{ chaos_nvdimm_size_mib }}M
+      -device nvdimm,id=nv0,memdev=nvdimm0
+
+  tasks:
+    - name: Create NVDIMM backing directory
+      ansible.builtin.file:
+        path: "{{ chaos_nvdimm_dir }}"
+        state: directory
+        owner: root
+        group: kvm
+        mode: "0750"
+
+    - name: Check existing NVDIMM backing image
+      ansible.builtin.stat:
+        path: "{{ chaos_nvdimm_path }}"
+      register: chaos_nvdimm_stat
+
+    - name: Allocate file-backed NVDIMM image
+      ansible.builtin.command:
+        cmd: "truncate -s {{ chaos_nvdimm_size_mib }}M {{ chaos_nvdimm_path }}"
+      when: >
+        not chaos_nvdimm_stat.stat.exists or
+        (chaos_nvdimm_stat.stat.size | int) != ((chaos_nvdimm_size_mib | int) * 1024 * 1024)
+      changed_when: true
+
+    - name: Set NVDIMM image ownership and permissions for QEMU/KVM
+      ansible.builtin.file:
+        path: "{{ chaos_nvdimm_path }}"
+        owner: root
+        group: kvm
+        mode: "0660"
+
+    - name: Attach ACPI NFIT NVDIMM aperture to target Proxmox VM (opt-in)
+      ansible.builtin.command:
+        argv:
+          - qm
+          - set
+          - "{{ chaos_vm_id | string }}"
+          - --numa
+          - "1"
+          - --args
+          - "{{ chaos_nvdimm_qm_args }}"
+      when: chaos_apply_qm | bool
+      changed_when: true

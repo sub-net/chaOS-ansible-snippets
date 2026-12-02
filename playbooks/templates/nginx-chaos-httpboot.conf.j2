@@ -1,0 +1,21 @@
+server {
+    listen [::]:80 default_server ipv6only=on;
+    server_name _;
+
+    root {{ chaos_boot_http_root }};
+    autoindex off;
+
+    location /chaos/ {
+        types {
+            application/octet-stream efi EFI bin img;
+        }
+        default_type application/octet-stream;
+        sendfile on;
+        tcp_nopush on;
+        add_header Cache-Control "no-store";
+    }
+
+    location / {
+        return 404;
+    }
+}
