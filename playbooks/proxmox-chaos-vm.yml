@@ -1,8 +1,12 @@
 ---
-# Compose a single Proxmox VE VM combining OVMF UEFI, SMP, COM1 serial,
-# optional VFIO PCIe passthrough, ACPI NFIT NVDIMM, ivshmem-plain IPC, and
-# low-overhead Ring-0 polling defaults (vga=none, tablet=0, invtsc=on, hugepages, affinity).
-- name: Create or update a combined chaOS unikernel VM on Proxmox VE
+# Compose a tuned Proxmox VE VM for chaOS Ring-0 unikernels.
+# Supports both:
+#   - `chaos_vm_boot_mode: pvh`  (~50 ms cold boot via SeaBIOS direct `-kernel`, 1 GiB huge pages)
+#   - `chaos_vm_boot_mode: uefi` (OVMF + efidisk0 + IPv6 HTTP/PXE6 boot)
+# Combines SMP, COM1 serial, optional VFIO PCIe GPU, ACPI NFIT NVDIMM, virtio-pmem,
+# ivshmem-plain IPC, virtio-rng, and Ring-0 polling defaults (vga=none, tablet=0,
+# invtsc=on, pdpe1gb=on, kvm-pv-eoi=on, hugepages, NUMA CPU affinity).
+- name: Create or update a tuned chaOS unikernel VM on Proxmox VE
   hosts: proxmox_chaos_hosts
   become: true
   vars_files:
@@ -11,20 +15,61 @@
   vars:
     chaos_vm_attach_vfio: true
     chaos_vm_attach_net: false
+    chaos_vm_attach_nvdimm: true
+    chaos_vm_attach_ivshmem: true
+    chaos_vm_attach_virtio_pmem: false
+    chaos_vm_attach_virtio_rng: false
+
+    chaos_is_pvh: "{{ chaos_vm_boot_mode == 'pvh' }}"
+    chaos_bios_type: "{{ 'seabios' if chaos_is_pvh else 'ovmf' }}"
     chaos_nvdimm_ro_flag: "{{ ',readonly=on' if chaos_nvdimm_readonly | bool else '' }}"
     chaos_nvdimm_prealloc_flag: "{{ ',prealloc=on' if chaos_nvdimm_prealloc | bool else '' }}"
     chaos_nvdimm_opts: "share=on{{ chaos_nvdimm_ro_flag }}{{ chaos_nvdimm_prealloc_flag }}"
     chaos_net_fw_int: "{{ '1' if chaos_vm_net_firewall | bool else '0' }}"
+    chaos_net_rombar_flag: "{{ ',rombar=0' if chaos_is_pvh else '' }}"
+    chaos_net_queues_flag: "{{ ',queues=' ~ (chaos_vm_net_queues | string) if (chaos_vm_net_queues | int) > 0 else '' }}"
+    chaos_net0_spec: >-
+      virtio,bridge={{ chaos_vm_bridge }},mtu={{ chaos_vm_net_mtu }},firewall={{ chaos_net_fw_int }}{{ chaos_net_rombar_flag }}{{ chaos_net_queues_flag }}
+
+    chaos_machine_nvdimm: "{{ ',nvdimm=on' if chaos_vm_attach_nvdimm | bool else '' }}"
+    chaos_machine_pvh_trim: "{{ ',sata=off,hpet=off,graphics=off' if chaos_is_pvh else '' }}"
+    chaos_arg_machine: "-machine q35{{ chaos_machine_nvdimm }}{{ chaos_machine_pvh_trim }}"
+    chaos_arg_cpu: "-cpu host,host-phys-bits=true,migratable=no,invtsc=on,pdpe1gb=on,kvm-pv-eoi=on"
+    chaos_arg_mem: >-
+      {{ '-m ' ~ chaos_vm_memory_mib ~ 'M,slots=' ~ chaos_nvdimm_slots ~ ',maxmem=' ~ chaos_nvdimm_maxmem_mib ~ 'M'
+         if (chaos_vm_attach_nvdimm | bool or chaos_vm_attach_virtio_pmem | bool) else '' }}
+    chaos_arg_pvh_kernel: "{{ '-kernel ' ~ chaos_pvh_kernel_path if chaos_is_pvh else '' }}"
+    chaos_arg_pvh_initrd: "{{ '-initrd ' ~ chaos_pvh_initrd_path if (chaos_is_pvh and chaos_pvh_initrd_path | length > 0) else '' }}"
+    chaos_arg_pvh_append: "{{ '-append ' ~ (chaos_pvh_cmdline | quote) if (chaos_is_pvh and chaos_pvh_cmdline | length > 0) else '' }}"
+    chaos_arg_nvdimm: >-
+      {{ '-object memory-backend-file,id=nvdimm0,' ~ chaos_nvdimm_opts
+         ~ ',mem-path=' ~ chaos_nvdimm_path ~ ',size=' ~ chaos_nvdimm_size_mib ~ 'M'
+         ~ ' -device nvdimm,id=nv0,memdev=nvdimm0'
+         if chaos_vm_attach_nvdimm | bool else '' }}
+    chaos_arg_pmem: >-
+      {{ '-object memory-backend-file,id=pmem0,share=on,prealloc=on'
+         ~ ',mem-path=' ~ chaos_pmem_path ~ ',size=' ~ chaos_pmem_size_mib ~ 'M'
+         ~ ' -device virtio-pmem-pci,memdev=pmem0,id=vpmem0'
+         if chaos_vm_attach_virtio_pmem | bool else '' }}
+    chaos_arg_ivshmem: >-
+      {{ '-object memory-backend-file,id=ivshm0,share=on,prealloc=on'
+         ~ ',mem-path=' ~ chaos_ivshmem_path ~ ',size=' ~ chaos_ivshmem_size_mib ~ 'M'
+         ~ ' -device ivshmem-plain,memdev=ivshm0'
+         if chaos_vm_attach_ivshmem | bool else '' }}
+    chaos_arg_rng: "{{ '-device virtio-rng-pci' if chaos_vm_attach_virtio_rng | bool else '' }}"
     chaos_combined_qm_args: >-
-      -machine q35,nvdimm=on
-      -cpu host,host-phys-bits=true,migratable=no,invtsc=on
-      -m {{ chaos_vm_memory_mib }}M,slots={{ chaos_nvdimm_slots }},maxmem={{ chaos_nvdimm_maxmem_mib }}M
-      -object memory-backend-file,id=nvdimm0,{{ chaos_nvdimm_opts }},mem-path={{ chaos_nvdimm_path }},size={{ chaos_nvdimm_size_mib }}M
-      -device nvdimm,id=nv0,memdev=nvdimm0
-      -object memory-backend-file,id=ivshm0,share=on,prealloc=on,mem-path={{ chaos_ivshmem_path }},size={{ chaos_ivshmem_size_mib }}M
-      -device ivshmem-plain,memdev=ivshm0
+      {{ [chaos_arg_machine, chaos_arg_cpu, chaos_arg_mem,
+          chaos_arg_pvh_kernel, chaos_arg_pvh_initrd, chaos_arg_pvh_append,
+          chaos_arg_nvdimm, chaos_arg_pmem, chaos_arg_ivshmem, chaos_arg_rng]
+         | select('length') | join(' ') }}
 
   tasks:
+    - name: Validate chaos_vm_boot_mode
+      ansible.builtin.assert:
+        that:
+          - chaos_vm_boot_mode in ['pvh', 'uefi']
+        fail_msg: "chaos_vm_boot_mode must be 'pvh' or 'uefi'"
+
     - name: Check whether target Proxmox VM already exists
       ansible.builtin.command:
         argv:
@@ -35,7 +80,7 @@
       failed_when: false
       changed_when: false
 
-    - name: Create base OVMF q35 VM with Ring-0 performance defaults
+    - name: Create base q35 VM with Ring-0 performance defaults
       ansible.builtin.command:
         argv:
           - qm
@@ -46,7 +91,7 @@
           - --machine
           - q35
           - --bios
-          - ovmf
+          - "{{ chaos_bios_type }}"
           - --ostype
           - other
           - --cpu
@@ -61,15 +106,41 @@
           - "0"
           - --tablet
           - "0"
+          - --agent
+          - "0"
           - --serial0
           - socket
           - --vga
           - none
-          - --efidisk0
-          - "{{ chaos_vm_storage }}:1,efitype=4m,pre-enrolled-keys=0"
           - --onboot
           - "0"
       when: chaos_vm_status.rc != 0
+      changed_when: true
+
+    - name: Attach OVMF efidisk0 when using UEFI boot mode
+      ansible.builtin.command:
+        argv:
+          - qm
+          - set
+          - "{{ chaos_vm_id | string }}"
+          - --bios
+          - ovmf
+          - --efidisk0
+          - "{{ chaos_vm_storage }}:1,efitype=4m,pre-enrolled-keys=0"
+      when:
+        - chaos_vm_status.rc != 0
+        - not (chaos_is_pvh | bool)
+      changed_when: true
+
+    - name: Ensure SeaBIOS is selected when using direct PVH boot mode
+      ansible.builtin.command:
+        argv:
+          - qm
+          - set
+          - "{{ chaos_vm_id | string }}"
+          - --bios
+          - seabios
+      when: chaos_is_pvh | bool
       changed_when: true
 
     - name: Optionally enable host hugepages to minimize EPT TLB misses
@@ -94,17 +165,28 @@
       when: chaos_vm_cpu_affinity | default('') | string | length > 0
       changed_when: true
 
-    - name: Optionally attach virtio-net NIC (MTU 9000, bridge firewall off by default)
+    - name: Optionally attach virtio-net NIC (MTU 9000, bridge firewall off, rombar=0 in PVH)
       ansible.builtin.command:
         argv:
           - qm
           - set
           - "{{ chaos_vm_id | string }}"
           - --net0
-          - "virtio,bridge={{ chaos_vm_bridge }},mtu={{ chaos_vm_net_mtu }},firewall={{ chaos_net_fw_int }}"
+          - "{{ chaos_net0_spec }}"
+      when: chaos_vm_attach_net | bool
+      changed_when: true
+
+    - name: Set network boot order when using UEFI HTTP/PXE6 boot mode
+      ansible.builtin.command:
+        argv:
+          - qm
+          - set
+          - "{{ chaos_vm_id | string }}"
           - --boot
           - "order=net0"
-      when: chaos_vm_attach_net | bool
+      when:
+        - chaos_vm_attach_net | bool
+        - not (chaos_is_pvh | bool)
       changed_when: true
 
     - name: Optionally attach VFIO PCIe GPU or accelerator
@@ -118,7 +200,7 @@
       when: chaos_vm_attach_vfio | bool
       changed_when: true
 
-    - name: Apply combined QEMU args (invtsc, host-phys-bits, ACPI NFIT NVDIMM, ivshmem-plain)
+    - name: Apply combined QEMU args (PVH -kernel/-initrd, CPU flags, NVDIMM, pmem, ivshmem, rng)
       ansible.builtin.command:
         argv:
           - qm

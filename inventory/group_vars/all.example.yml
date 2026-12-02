@@ -37,12 +37,18 @@ chaos_nvdimm_slots: 2
 chaos_ivshmem_path: "/dev/shm/chaos-ipc"
 chaos_ivshmem_size_mib: 16
 
-# --- Example Proxmox VM Target (performance defaults for Ring-0 polling) ---
+# --- Example Proxmox VM Target (tuned Ring-0 performance defaults) ---
 chaos_vm_id: 9001
 chaos_vm_name: "chaos-appliance"
+# Boot mode: "pvh" (~50 ms direct -kernel ELF + 1 GiB guest huge pages) or "uefi" (OVMF).
+chaos_vm_boot_mode: "pvh"
+chaos_pvh_kernel_path: "/var/lib/vz/images/chaos-appliance-pvh.elf"
+# Optional firmware blob (Battlemage bmg_guc_70.bin) or ustar tar bundle (Blackwell).
+chaos_pvh_initrd_path: ""
+chaos_pvh_cmdline: ""
 chaos_vm_cores: 2
 chaos_vm_memory_mib: 1024
-# Optional: "1024" (1 GiB hugepages) or "2" (2 MiB hugepages); empty string disables.
+# Optional: "1024" (1 GiB host hugepages -> 1-level EPT with chaOS PVH) or "2" (2 MiB).
 chaos_vm_hugepages: ""
 # Optional: host CPU core list pinned to the GPU/NIC's NUMA node, e.g. "0-1" or "12-13".
 chaos_vm_cpu_affinity: ""
@@ -51,3 +57,8 @@ chaos_vm_gpu_pci_slot: "0000:01:00"
 chaos_vm_bridge: "vmbr0"
 chaos_vm_net_mtu: 9000
 chaos_vm_net_firewall: false
+# Set 0 to omit queues= or match chaos_vm_cores for multiqueue VirtIO-net.
+chaos_vm_net_queues: 0
+# Optional virtio-pmem host aperture (for chaOS-blobd / zero-copy asset serving).
+chaos_pmem_path: "/var/lib/chaos/pmem/chaos-blobs.img"
+chaos_pmem_size_mib: 1024

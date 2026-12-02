@@ -12,7 +12,7 @@ All examples are **IPv6-first** (`[::]` listeners, RFC 3849 `2001:db8::/32` docu
 | `playbooks/proxmox-vfio.yml` | Proxmox VE IOMMU (`systemd-boot` and GRUB), initramfs VFIO modules, and early `vfio-pci` PCIe binding (e.g. Blackwell GPUs) | `pci`, `dma`, `gpu-gb202` |
 | `playbooks/proxmox-nvdimm.yml` | File-backed host NVDIMM image provisioning and optional Proxmox `qm` ACPI NFIT attachment (`-machine q35,nvdimm=on`) | `nvdimm` (ACPI `NFIT` SPA discovery) |
 | `playbooks/proxmox-ivshmem.yml` | Persistent `/dev/shm` `ivshmem-plain` backing file via `systemd-tmpfiles` + boot-time `systemd` sizing unit and optional `qm` attachment | `ivshmem` (`chaos-ipc`) |
-| `playbooks/proxmox-chaos-vm.yml` | End-to-end Proxmox `q35` + OVMF VM combining SMP (`cores`, `numa`), COM1 `serial0`, optional VFIO `hostpci0`, ACPI NFIT NVDIMM, and `ivshmem-plain` | `serial`, `acpi`, `idt`, `smp`, `nvdimm`, `ivshmem`, `pci` |
+| `playbooks/proxmox-chaos-vm.yml` | End-to-end Proxmox `q35` VM supporting **PVH direct boot (`~50 ms`, SeaBIOS `-kernel`, 1 GiB guest huge pages)** and **UEFI OVMF**, SMP, COM1 `serial0`, VFIO `hostpci0`, ACPI NFIT NVDIMM, `virtio-pmem`, `ivshmem-plain`, and `virtio-rng` | `pvh`, `serial`, `acpi`, `idt`, `smp`, `nvdimm`, `virtio-pmem`, `ivshmem`, `rng`, `pci` |
 
 ## Quickstart
 
@@ -52,7 +52,8 @@ done
 
 ## Notes
 
-- **Performance defaults in `proxmox-chaos-vm.yml`:** Disables USB tablet (`tablet: 0`) and emulated VGA (`vga: none`, keeping COM1 `serial0: socket`), passes `-cpu host,host-phys-bits=true,migratable=no,invtsc=on` + `prealloc=on`, supports optional `hugepages` (`1024` / `2`) and NUMA-aligned CPU `affinity`, and defaults `virtio-net` to `mtu=9000,firewall=0` for high-throughput IPv6 behind HAProxy.
-- **Proxmox `--args` precedence:** Proxmox stores one `args:` line per VM. Use `playbooks/proxmox-chaos-vm.yml` when combining `host-phys-bits=true`, NVDIMM, and `ivshmem-plain` on the same VM so flags do not overwrite one another.
+- **Direct PVH boot (`chaos_vm_boot_mode: pvh`, default):** Uses Proxmox's built-in SeaBIOS (`bios: seabios`) with `-kernel <pvh.elf>`, optional `-initrd` (raw firmware blob or `ustar` tar bundle), and `-append`. Skips OVMF, efidisk0, and FAT32 ESP staging (~48–61 ms cold VM boot vs. 1.2–2.2 s on OVMF), keeps full Q35 64-bit PCIe/VFIO/ReBAR BAR allocation, and pairs `pdpe1gb=on` + optional host `hugepages: 1024` for 1-level 1 GiB EPT/NPT mappings. Set `chaos_vm_boot_mode: uefi` for OVMF HTTP/PXE6 boot.
+- **Ring-0 performance defaults in `proxmox-chaos-vm.yml`:** Disables USB tablet (`tablet: 0`), guest agent (`agent: 0`), ballooning (`balloon: 0`), and emulated VGA (`vga: none`, keeping COM1 `serial0: socket`); trims Q35 legacy hardware (`sata=off,hpet=off,graphics=off`) in PVH mode; passes `-cpu host,host-phys-bits=true,migratable=no,invtsc=on,pdpe1gb=on,kvm-pv-eoi=on` + `prealloc=on`; supports optional `hugepages` (`1024` / `2`) and NUMA-aligned CPU `affinity`; and configures `virtio-net` with `mtu=9000,firewall=0,rombar=0` (plus optional `queues`).
+- **Proxmox `--args` precedence:** Proxmox stores one `args:` line per VM. Use `playbooks/proxmox-chaos-vm.yml` when combining PVH `-kernel`, CPU flags, NVDIMM, `virtio-pmem`, `ivshmem-plain`, and `virtio-rng` on the same VM so flags do not overwrite one another.
 - **Zero-network appliances:** Keep `chaos_vm_attach_net: false` (default in `proxmox-chaos-vm.yml`) and disable the `ipv6` Cargo feature in your `chaOS` module when using `ivshmem-plain` for host-to-guest IPC.
 - **License:** MIT (see `LICENSE`).
