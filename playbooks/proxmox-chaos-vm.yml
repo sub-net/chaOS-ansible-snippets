@@ -26,10 +26,9 @@
     chaos_nvdimm_prealloc_flag: "{{ ',prealloc=on' if chaos_nvdimm_prealloc | bool else '' }}"
     chaos_nvdimm_opts: "share=on{{ chaos_nvdimm_ro_flag }}{{ chaos_nvdimm_prealloc_flag }}"
     chaos_net_fw_int: "{{ '1' if chaos_vm_net_firewall | bool else '0' }}"
-    chaos_net_rombar_flag: "{{ ',rombar=0' if chaos_is_pvh else '' }}"
     chaos_net_queues_flag: "{{ ',queues=' ~ (chaos_vm_net_queues | string) if (chaos_vm_net_queues | int) > 0 else '' }}"
     chaos_net0_spec: >-
-      virtio,bridge={{ chaos_vm_bridge }},mtu={{ chaos_vm_net_mtu }},firewall={{ chaos_net_fw_int }}{{ chaos_net_rombar_flag }}{{ chaos_net_queues_flag }}
+      virtio,bridge={{ chaos_vm_bridge }},mtu={{ chaos_vm_net_mtu }},firewall={{ chaos_net_fw_int }}{{ chaos_net_queues_flag }}
 
     chaos_machine_nvdimm: "{{ ',nvdimm=on' if chaos_vm_attach_nvdimm | bool else '' }}"
     chaos_machine_pvh_trim: "{{ ',sata=off,hpet=off,graphics=off' if chaos_is_pvh else '' }}"
@@ -165,7 +164,7 @@
       when: chaos_vm_cpu_affinity | default('') | string | length > 0
       changed_when: true
 
-    - name: Optionally attach virtio-net NIC (MTU 9000, bridge firewall off, rombar=0 in PVH)
+    - name: Optionally attach virtio-net NIC (MTU 9000, bridge firewall off)
       ansible.builtin.command:
         argv:
           - qm
