@@ -15,6 +15,7 @@
   vars:
     chaos_vm_attach_vfio: true
     chaos_vm_attach_net: false
+    chaos_vm_ipv6_tap_filter: false
     chaos_vm_attach_nvdimm: true
     chaos_vm_attach_ivshmem: true
     chaos_vm_attach_virtio_pmem: false
@@ -197,6 +198,30 @@
           - --hostpci0
           - "{{ chaos_vm_gpu_pci_slot }},pcie=1,rombar=1,x-vga=0"
       when: chaos_vm_attach_vfio | bool
+      changed_when: true
+
+    - name: Optionally install IPv6-only tap filter hookscript for low-idle-CPU chaOS VMs
+      ansible.builtin.copy:
+        src: ../scripts/chaos-ipv6-tap-filter.sh
+        dest: /var/lib/vz/snippets/chaos-ipv6-tap-filter.sh
+        owner: root
+        group: root
+        mode: "0755"
+      when:
+        - chaos_vm_attach_net | bool
+        - chaos_vm_ipv6_tap_filter | bool
+
+    - name: Optionally attach IPv6-only tap filter hookscript to VM
+      ansible.builtin.command:
+        argv:
+          - qm
+          - set
+          - "{{ chaos_vm_id | string }}"
+          - --hookscript
+          - "local:snippets/chaos-ipv6-tap-filter.sh"
+      when:
+        - chaos_vm_attach_net | bool
+        - chaos_vm_ipv6_tap_filter | bool
       changed_when: true
 
     - name: Apply combined QEMU args (PVH -kernel/-initrd, CPU flags, NVDIMM, pmem, ivshmem, rng)
