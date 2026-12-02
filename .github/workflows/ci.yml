@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint-and-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install ansible-core, ansible-lint, PyYAML, and Jinja2
+        run: pip install --no-cache-dir ansible-core ansible-lint pyyaml jinja2
+
+      - name: Run ansible-playbook --syntax-check
+        run: |
+          for pb in playbooks/*.yml; do
+            ansible-playbook --syntax-check "$pb"
+          done
+
+      - name: Run ansible-lint (production profile)
+        run: ansible-lint --offline playbooks/*.yml
+
+      - name: Verify Kea DHCPv6 template renders to valid JSON
+        run: |
+          python3 - <<'PY'
+          import json, yaml
+          from jinja2 import Environment, FileSystemLoader
+          with open("inventory/group_vars/all.example.yml") as f:
+              vars_dict = yaml.safe_load(f)
+          env = Environment(loader=FileSystemLoader("playbooks/templates"))
+          for k, v in list(vars_dict.items()):
+              if isinstance(v, str) and "{{" in v:
+                  vars_dict[k] = env.from_string(v).render(**vars_dict)
+          rendered = env.get_template("kea-dhcp6.conf.j2").render(**vars_dict)
+          parsed = json.loads(rendered)
+          assert "Dhcp6" in parsed
+          print("kea-dhcp6.conf.j2 valid JSON, classes:", [c["name"] for c in parsed["Dhcp6"]["client-classes"]])
+          PY
+
+      - name: Sanitization audit (RFC 3849 IPv6 only, zero internal domains/IPs)
+        run: |
+          if grep -rnP --exclude-dir=.git --exclude-dir=.github 'sub-net\.at|exil\.es|prox04|gpu04|git04|sub05|\b10\.\d+\.|\b192\.168\.|\b172\.(1[6-9]|2\d|3[01])\.|2001:(?!db8:)' .; then
+            echo "ERROR: non-sanitized internal host/IP detected" >&2
+            exit 1
+          fi
+          echo "SANITIZATION_OK"
