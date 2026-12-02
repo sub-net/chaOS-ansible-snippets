@@ -10,10 +10,12 @@
   vars:
     chaos_apply_qm: false
     chaos_nvdimm_ro_flag: "{{ ',readonly=on' if chaos_nvdimm_readonly | bool else '' }}"
+    chaos_nvdimm_prealloc_flag: "{{ ',prealloc=on' if chaos_nvdimm_prealloc | bool else '' }}"
+    chaos_nvdimm_opts: "share=on{{ chaos_nvdimm_ro_flag }}{{ chaos_nvdimm_prealloc_flag }}"
     chaos_nvdimm_qm_args: >-
       -machine q35,nvdimm=on
       -m {{ chaos_vm_memory_mib }}M,slots={{ chaos_nvdimm_slots }},maxmem={{ chaos_nvdimm_maxmem_mib }}M
-      -object memory-backend-file,id=nvdimm0,share=on{{ chaos_nvdimm_ro_flag }},mem-path={{ chaos_nvdimm_path }},size={{ chaos_nvdimm_size_mib }}M
+      -object memory-backend-file,id=nvdimm0,{{ chaos_nvdimm_opts }},mem-path={{ chaos_nvdimm_path }},size={{ chaos_nvdimm_size_mib }}M
       -device nvdimm,id=nv0,memdev=nvdimm0
 
   tasks:

@@ -1,6 +1,7 @@
 ---
 # Compose a single Proxmox VE VM combining OVMF UEFI, SMP, COM1 serial,
-# optional VFIO PCIe passthrough, ACPI NFIT NVDIMM, and ivshmem-plain IPC.
+# optional VFIO PCIe passthrough, ACPI NFIT NVDIMM, ivshmem-plain IPC, and
+# low-overhead Ring-0 polling defaults (vga=none, tablet=0, invtsc=on, hugepages, affinity).
 - name: Create or update a combined chaOS unikernel VM on Proxmox VE
   hosts: proxmox_chaos_hosts
   become: true
@@ -11,13 +12,16 @@
     chaos_vm_attach_vfio: true
     chaos_vm_attach_net: false
     chaos_nvdimm_ro_flag: "{{ ',readonly=on' if chaos_nvdimm_readonly | bool else '' }}"
+    chaos_nvdimm_prealloc_flag: "{{ ',prealloc=on' if chaos_nvdimm_prealloc | bool else '' }}"
+    chaos_nvdimm_opts: "share=on{{ chaos_nvdimm_ro_flag }}{{ chaos_nvdimm_prealloc_flag }}"
+    chaos_net_fw_int: "{{ '1' if chaos_vm_net_firewall | bool else '0' }}"
     chaos_combined_qm_args: >-
       -machine q35,nvdimm=on
-      -cpu host,host-phys-bits=true
+      -cpu host,host-phys-bits=true,migratable=no,invtsc=on
       -m {{ chaos_vm_memory_mib }}M,slots={{ chaos_nvdimm_slots }},maxmem={{ chaos_nvdimm_maxmem_mib }}M
-      -object memory-backend-file,id=nvdimm0,share=on{{ chaos_nvdimm_ro_flag }},mem-path={{ chaos_nvdimm_path }},size={{ chaos_nvdimm_size_mib }}M
+      -object memory-backend-file,id=nvdimm0,{{ chaos_nvdimm_opts }},mem-path={{ chaos_nvdimm_path }},size={{ chaos_nvdimm_size_mib }}M
       -device nvdimm,id=nv0,memdev=nvdimm0
-      -object memory-backend-file,id=ivshm0,share=on,mem-path={{ chaos_ivshmem_path }},size={{ chaos_ivshmem_size_mib }}M
+      -object memory-backend-file,id=ivshm0,share=on,prealloc=on,mem-path={{ chaos_ivshmem_path }},size={{ chaos_ivshmem_size_mib }}M
       -device ivshmem-plain,memdev=ivshm0
 
   tasks:
@@ -31,7 +35,7 @@
       failed_when: false
       changed_when: false
 
-    - name: Create base OVMF q35 VM for chaOS
+    - name: Create base OVMF q35 VM with Ring-0 performance defaults
       ansible.builtin.command:
         argv:
           - qm
@@ -55,10 +59,12 @@
           - "{{ chaos_vm_memory_mib | string }}"
           - --balloon
           - "0"
+          - --tablet
+          - "0"
           - --serial0
           - socket
           - --vga
-          - serial0
+          - none
           - --efidisk0
           - "{{ chaos_vm_storage }}:1,efitype=4m,pre-enrolled-keys=0"
           - --onboot
@@ -66,14 +72,36 @@
       when: chaos_vm_status.rc != 0
       changed_when: true
 
-    - name: Optionally attach virtio-net NIC for IPv6 UEFI HTTP/PXE boot
+    - name: Optionally enable host hugepages to minimize EPT TLB misses
+      ansible.builtin.command:
+        argv:
+          - qm
+          - set
+          - "{{ chaos_vm_id | string }}"
+          - --hugepages
+          - "{{ chaos_vm_hugepages | string }}"
+      when: chaos_vm_hugepages | default('') | string | length > 0
+      changed_when: true
+
+    - name: Optionally pin vCPUs to the GPU or NIC NUMA node
+      ansible.builtin.command:
+        argv:
+          - qm
+          - set
+          - "{{ chaos_vm_id | string }}"
+          - --affinity
+          - "{{ chaos_vm_cpu_affinity | string }}"
+      when: chaos_vm_cpu_affinity | default('') | string | length > 0
+      changed_when: true
+
+    - name: Optionally attach virtio-net NIC (MTU 9000, bridge firewall off by default)
       ansible.builtin.command:
         argv:
           - qm
           - set
           - "{{ chaos_vm_id | string }}"
           - --net0
-          - "virtio,bridge={{ chaos_vm_bridge }}"
+          - "virtio,bridge={{ chaos_vm_bridge }},mtu={{ chaos_vm_net_mtu }},firewall={{ chaos_net_fw_int }}"
           - --boot
           - "order=net0"
       when: chaos_vm_attach_net | bool
@@ -90,7 +118,7 @@
       when: chaos_vm_attach_vfio | bool
       changed_when: true
 
-    - name: Apply combined QEMU args (host-phys-bits, ACPI NFIT NVDIMM, ivshmem-plain)
+    - name: Apply combined QEMU args (invtsc, host-phys-bits, ACPI NFIT NVDIMM, ivshmem-plain)
       ansible.builtin.command:
         argv:
           - qm

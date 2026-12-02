@@ -52,6 +52,7 @@ done
 
 ## Notes
 
+- **Performance defaults in `proxmox-chaos-vm.yml`:** Disables USB tablet (`tablet: 0`) and emulated VGA (`vga: none`, keeping COM1 `serial0: socket`), passes `-cpu host,host-phys-bits=true,migratable=no,invtsc=on` + `prealloc=on`, supports optional `hugepages` (`1024` / `2`) and NUMA-aligned CPU `affinity`, and defaults `virtio-net` to `mtu=9000,firewall=0` for high-throughput IPv6 behind HAProxy.
 - **Proxmox `--args` precedence:** Proxmox stores one `args:` line per VM. Use `playbooks/proxmox-chaos-vm.yml` when combining `host-phys-bits=true`, NVDIMM, and `ivshmem-plain` on the same VM so flags do not overwrite one another.
 - **Zero-network appliances:** Keep `chaos_vm_attach_net: false` (default in `proxmox-chaos-vm.yml`) and disable the `ipv6` Cargo feature in your `chaOS` module when using `ivshmem-plain` for host-to-guest IPC.
 - **License:** MIT (see `LICENSE`).
