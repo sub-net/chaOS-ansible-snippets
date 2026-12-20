@@ -1,6 +1,6 @@
 # chaOS-ansible-snippets
 
-Sanitized, MIT-licensed Ansible snippets for deploying bare-metal and Proxmox VE hosts running [chaOS](https://github.com/sub-net/chaOS) Ring-0 Rust unikernels.
+Sanitized, MIT-licensed Ansible snippets for deploying bare-metal and Proxmox VE hosts running [chaOS](https://git.exil.es/chaos/chaOS) Ring-0 Rust unikernels.
 
 All examples are **IPv6-first** (`[::]` listeners, RFC 3849 `2001:db8::/32` documentation prefixes) and contain no internal hostnames, private addresses, or credentials. Keep real inventories and host variables in a separate private repository.
 
