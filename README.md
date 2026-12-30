@@ -1,6 +1,6 @@
 # chaOS-ansible-snippets
 
-Sanitized, MIT-NC-licensed Ansible snippets for deploying bare-metal and Proxmox VE hosts running [chaOS](https://git.exil.es/chaos/chaOS) Ring-0 Rust unikernels.
+Sanitized, MITNC-1.1-licensed Ansible snippets for deploying bare-metal and Proxmox VE hosts running [chaOS](https://git.exil.es/chaos/chaOS) Ring-0 Rust unikernels.
 
 All examples are **IPv6-first** (`[::]` listeners, RFC 3849 `2001:db8::/32` documentation prefixes) and contain no internal hostnames, private addresses, or credentials. Keep real inventories and host variables in a separate private repository.
 
@@ -57,6 +57,6 @@ done
 - **Proxmox `--args` precedence:** Proxmox stores one `args:` line per VM. Use `playbooks/proxmox-chaos-vm.yml` when combining PVH `-kernel`, CPU flags, NVDIMM, `virtio-pmem`, `ivshmem-plain`, and `virtio-rng` on the same VM so flags do not overwrite one another.
 - **Zero-network appliances:** Keep `chaos_vm_attach_net: false` (default in `proxmox-chaos-vm.yml`) and disable the `ipv6` Cargo feature in your `chaOS` module when using `ivshmem-plain` for host-to-guest IPC.
 - **IPv6-only tap filter hookscript (`chaos_vm_ipv6_tap_filter: true`):** Installs `scripts/chaos-ipv6-tap-filter.sh` to `/var/lib/vz/snippets/` and attaches it via `--hookscript`. On `post-start`, it sets `bcast_flood off` and adds a `tc clsact` egress `flower` filter on `tap<vmid>i0` passing only IPv6 unicast to the VM MAC and its own solicited-node multicast (`33:33:ff:xx:yy:zz`), dropping IPv4/ARP/VRRP/foreign multicast in kernel before `vhost-net` wakes the vCPU.
-- **License:** MIT-NC (see `LICENSE`).
+- **License:** MITNC-1.1 (see `LICENSE`).
 
 > **Contributing:** Development happens on [git.exil.es](https://git.exil.es) (GitHub is a mirror). If you want to contribute to this project, email **florian.berthold@sub-net.at** to request a `git.exil.es` account.
