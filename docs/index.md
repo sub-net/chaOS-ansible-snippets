@@ -59,3 +59,5 @@ Remove `--check` only after reviewing the diff for your target host.
 - **Single `args:` line:** Proxmox keeps one `args:` line per VM. Use `proxmox-chaos-vm.yml` when combining PVH `-kernel`, `-initrd`, `-append`, CPU flags, NVDIMM, `virtio-pmem`, `ivshmem-plain`, and `virtio-rng` so flags do not overwrite one another.
 - **IPv6-only tap filter (`chaos_vm_ipv6_tap_filter: true`):** Installs `scripts/chaos-ipv6-tap-filter.sh`, disables `bcast_flood`, and applies `tc clsact` egress `flower` rules passing only IPv6 unicast to the VM MAC plus solicited-node multicast (`33:33:ff:xx:yy:zz`), dropping IPv4/ARP/VRRP before `vhost-net` wakes the vCPU (`<0.5%` idle host CPU).
 - **Zero-network GPU guests:** Keep `chaos_vm_attach_net: false` (default) when using `ivshmem-plain`.
+
+See [Ansible Variables, Templates, and Tap Filter](/infra/ansible-variables) for key tunable inventory variables, Jinja2 templates, and the `tc clsact` tap filter script.
